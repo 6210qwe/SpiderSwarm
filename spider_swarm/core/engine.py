@@ -94,29 +94,25 @@ class Engine:
     async def crawl(self):
         """主逻辑"""
         while self.running:
-            if (request := await self._get_next_request()) is not None:
-                await self._crawl(request)
-            else:
+            # 初始请求优先入队：原实现先取队列再取 start_requests，每次都被空队列的
+            # 超时挡住，300 个种子 URL 就要多花 30s。
+            if self.start_requests is not None:
                 try:
-                    # 使用next取出迭代器中的数据
                     start_request = next(self.start_requests)
-                # 这个地方分开两次捕获异常，其实是为了确定初始请求是不是请求完整
                 except StopIteration:
                     self.start_requests = None
                 except Exception as exc:
-                    # 1.发起请求的task要运行完毕
-                    # 2.调度器是否空闲
-                    # 3.下载器是否空闲
-                    if not await self._exit():
-                        continue
-                    self.running = False
-                    if self.start_requests is not None:
-                        self.logger.error(f"Error during start_requests:{exc}")
+                    self.start_requests = None
+                    self.logger.error(f"Error during start_requests:{exc}")
                 else:
-                    # 入队
                     await self.enqueue_request(start_request)
-        if not self.running:
-            await self.close_spider()
+                    continue
+
+            if (request := await self._get_next_request()) is not None:
+                await self._crawl(request)
+            elif await self._exit():
+                self.running = False
+        await self.close_spider()
 
     async def enqueue_request(self, request):
         await self._scheduler_request(request)

@@ -4,6 +4,20 @@
 
 ## 架构
 
+```mermaid
+flowchart LR
+    S[Spider<br/>start_request / parse] -->|Request| SCH[Scheduler<br/>优先级队列 + 指纹去重]
+    SCH -->|出队| D[Downloader<br/>aiohttp / httpx]
+    D --> MW[MiddlewareManager<br/>request → response → exception]
+    MW -->|Response| E[Engine<br/>主循环 + Semaphore]
+    E -->|callback| S
+    E -->|Item| P[Processor<br/>分流]
+    P --> PL[PipelineManager<br/>process_item 链]
+    EV[(Subscriber<br/>事件总线)] -.-> S
+    ST[(StatsCollector)] -.-> SCH
+    EXT[ExtensionManager] -.-> EV
+```
+
 | 组件 | 职责 |
 |---|---|
 | `CrawlerProcess` / `Crawler` | 启动入口，支持多爬虫并发、SIGINT 优雅停机 |
@@ -15,6 +29,23 @@
 | `duplicate_filter` | NoFilter / Memory / Redis / AioRedis 四种去重策略 |
 | `Subscriber` | 事件总线（spider_opened、response_received 等） |
 | `StatsCollector` | 统一统计收集 |
+
+## 性能
+
+本地 loopback 压测（无网络抖动干扰，只看框架自身开销）：
+
+| 方案 | 5000 请求耗时 | 吞吐 |
+|---|---|---|
+| 串行 aiohttp | 2.06s | 2,429 req/s |
+| 并发 aiohttp + Semaphore(100) | 1.99s | 2,514 req/s |
+| **SpiderSwarm 全链路** | 2.77s | **1,806 req/s** |
+
+全链路约等于裸并发的 **72%**，差额来自调度、去重、中间件链与事件分发。
+
+复现：`python benchmarks/bench.py --requests 5000 --concurrency 100`
+（Windows 11 / Ryzen 16 线程 / Python 3.13 / aiohttp 3.11）
+
+> 注：这是 loopback 数字，只用于横向对比框架自身开销。真实站点的吞吐取决于对方限流与线路。
 
 ## 安装
 
@@ -65,6 +96,12 @@ MIDDLEWARES = [
     "spider_swarm.middleware.response_code.ResponseCodeStats",
 ]
 ```
+
+## 已知问题
+
+- `pipeline_manager.process_item` 是同步调用，异步管道的返回值不会被 `await`（待改 `common_call`）
+- `httpx` 下载器每个请求新建 `AsyncClient`，无连接复用，高并发下比 aiohttp 慢一截
+- 重试中间件读 `RETRY_TIMES`，而默认配置里写的是 `MAX_RETRY_TIMES`，不覆盖的话重试次数恒为 1
 
 ## 致谢
 
