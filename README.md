@@ -1,39 +1,71 @@
 # SpiderSwarm
 
-SpiderSwarm 是一个分布式爬虫框架，提供高效的网络爬虫解决方案。
+基于 asyncio 的异步分布式爬虫框架。组件高度解耦，下载器、去重器、中间件、管道、扩展全部通过配置字符串动态加载，可按需替换。
 
-## 特性
+## 架构
 
-- 分布式架构
-- 高性能
-- 易扩展
-- 配置灵活
+| 组件 | 职责 |
+|---|---|
+| `CrawlerProcess` / `Crawler` | 启动入口，支持多爬虫并发、SIGINT 优雅停机 |
+| `Engine` | 主循环，Semaphore 控制并发，四条件判定退出 |
+| `Scheduler` | 优先级队列 + 指纹去重，支持深度优先权重 |
+| `Downloader` | aiohttp / httpx 双实现，可自定义 |
+| `MiddlewareManager` | process_request / process_response / process_exception 三段链 |
+| `PipelineManager` | Item 处理管道链 |
+| `duplicate_filter` | NoFilter / Memory / Redis / AioRedis 四种去重策略 |
+| `Subscriber` | 事件总线（spider_opened、response_received 等） |
+| `StatsCollector` | 统一统计收集 |
 
 ## 安装
 
 ```bash
-pip install spiderswarm
+pip install -r requirements.txt
+pip install -e .
 ```
 
 ## 快速开始
 
 ```python
-from spiderswarm import Spider
+import asyncio
 
-# 创建爬虫实例
-spider = Spider()
+from spider_swarm import Request
+from spider_swarm.crawler import CrawlerProcess
+from spider_swarm.settings.settings_manager import SettingsManager
+from spider_swarm.spider import Spider
 
-# 配置爬虫
-spider.configure(...)
 
-# 启动爬虫
-spider.run()
+class DemoSpider(Spider):
+    start_urls = ["https://example.com"]
+
+    def parse(self, response):
+        yield {"title": response.xpath("//title/text()").get()}
+
+
+async def main():
+    process = CrawlerProcess(SettingsManager())
+    await process.crawl(DemoSpider)
+    await process.start()
+
+
+asyncio.run(main())
 ```
 
-## 文档
+## 配置
 
-详细文档请访问 [项目文档](https://github.com/yourusername/SpiderSwarm/wiki)
+所有组件均在 `spider_swarm/settings/default_settings.py` 中声明，项目内覆盖即可：
 
-## 许可证
+```python
+CONCURRENCY = 32
+DOWNLOADER = "spider_swarm.core.downloader.httpx_downloader.HttpxDownloader"
+FILTER_CLS = "spider_swarm.duplicate_filter.redis_filter.RedisFilter"
+REDIS_URL = "redis://localhost/0"
+MIDDLEWARES = [
+    "spider_swarm.middleware.download_delay.DownloadDelay",
+    "spider_swarm.middleware.retry.Retry",
+    "spider_swarm.middleware.response_code.ResponseCodeStats",
+]
+```
 
-本项目采用 MIT 许可证 - 查看 [LICENSE](LICENSE) 文件了解详情。
+## 致谢
+
+本项目在开源项目 bald_spider 的基础上二次开发：重写了调度、去重与中间件管线，并扩展了事件总线与统计模块。
