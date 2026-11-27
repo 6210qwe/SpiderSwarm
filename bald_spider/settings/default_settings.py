@@ -57,17 +57,13 @@ MIDDLEWARES = [
     "bald_spider.middleware.retry.Retry",
     "bald_spider.middleware.response_code.ResponseCodeStats",
     "bald_spider.middleware.request_ignore.RequestIgnore",
-    # "test.baidu_spider.middleware.TestMiddleware",
-    # "test.baidu_spider.middleware.TestMiddleware1",
 ]
 
 EXTENSIONS = [
     "bald_spider.extension.log_interval.LogInterval",
     "bald_spider.extension.log_stats.LogStats",
 ]
-PIPELINES = [
-    "test.baidu_spider.pipeline.TestPipeline",
-]
+PIPELINES = []
 
 DEFAULT_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36",
